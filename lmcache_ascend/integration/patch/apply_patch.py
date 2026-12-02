@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Standard
+import importlib.metadata
 import importlib.util
 import logging
 import os
+import sys
+
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if sys.path and sys.path[0] == _SCRIPT_DIR:
+    sys.path.pop(0)
 
 # First Party
-from lmcache_ascend.v1.gpu_connector.npu_connectors import is_310p
+from lmcache_ascend.v1.gpu_connector.npu_connectors import is_310p  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 
 def is_installed(package_name: str) -> bool:
+    try:
+        importlib.metadata.version(package_name)
+    except importlib.metadata.PackageNotFoundError:
+        return False
     return importlib.util.find_spec(package_name) is not None
 
 
@@ -38,6 +48,8 @@ def run_integration_patches():
         if is_installed(package_name):
             logger.info(f"Detected {package_name}. Applying patches...")
             try:
+                if package_name == "vllm_ascend":
+                    importlib.import_module("vllm")
                 module = importlib.import_module(module_path)
                 patcher_cls = getattr(module, class_name)
 
@@ -54,4 +66,4 @@ def run_integration_patches():
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     run_integration_patches()
-    del os.environ["SKIP_LMCACHE_PATCH"]
+    os.environ.pop("SKIP_LMCACHE_PATCH", None)

@@ -50,6 +50,7 @@ CacheBlend behavior is governed by the following core parameters:
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | **enable_blending** | `bool` | `False` | Master switch for cache blending mode |
+| **save_unfull_chunk** | `bool` | `False` | Must be `True` so segment hashes cover complete memory blocks |
 | **blend_special_str** | `str` | `" # # "` | Separator string for marking segment boundaries |
 | **blend_recompute_ratios** | `Optional[list[float]]` | `None` | Ratios for recomputation decisions during blending |
 | **blend_check_layers** | `list[int]` | `None` | Specific layer indices to validate during blending |
@@ -58,11 +59,12 @@ CacheBlend behavior is governed by the following core parameters:
 ### 2.2 Configuration Methods & Example
 Configure CacheBlend via either of the following methods:
 1. **YAML File** (recommended for persistent settings) Set the configuration file path using the environment variable: `LMCACHE_CONFIG_FILE="$config_file"`.
-2. **Environment Variables** Define parameters directly in the environment, prefixed with `LMCACHE_` (e.g., `LMCACHE_ENABLE_BLENDING=true`).
+2. **Environment Variables** Define parameters directly in the environment, prefixed with `LMCACHE_` (e.g., `LMCACHE_ENABLE_BLENDING=true`). Set `LMCACHE_SAVE_UNFULL_CHUNK=True` explicitly; the environment-only loader does not run the validation that otherwise enables it for blending.
 
 #### YAML Configuration Example
 ```yaml
 enable_blending: true
+save_unfull_chunk: true
 blend_special_str: " # # "
 blend_min_tokens: 256
 blend_check_layers: [1]

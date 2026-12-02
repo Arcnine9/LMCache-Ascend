@@ -59,6 +59,7 @@ def setup_environment_variables(recompute_ratio):
 
     # Blending related config
     os.environ["LMCACHE_ENABLE_BLENDING"] = "True"
+    os.environ["LMCACHE_SAVE_UNFULL_CHUNK"] = "True"
     os.environ["LMCACHE_BLEND_SELECTION_W"] = "-1"
     os.environ["LMCACHE_BLEND_SPECIAL_STR"] = "# #"
     os.environ["LMCACHE_USE_LAYERWISE"] = "True"
