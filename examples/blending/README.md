@@ -103,3 +103,6 @@ Qwen/Qwen3-8B
 mistralai/Ministral-8B-Instruct-2410
 meta-llama/Meta-Llama-3.1-8B-Instruct
 ```
+## 5. Layerwise Profiling
+
+Set `LMCACHE_ASCEND_BLEND_PROFILE=1` to log per-request layerwise timing without changing synchronization. `sync_wait` measures host wait time; `rope_issue`, `gap_issue`, `scatter_issue`, and `load_issue` measure API issue paths rather than pure device execution time. `yield_wait` also includes model computation and must not be interpreted as repair time alone.

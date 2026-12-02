@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Standard
+import os
+import time
 from typing import Any, List, Optional, Set, Union
 
 # Third Party
@@ -240,8 +242,24 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
                 (num_all_tokens,), dtype=torch.int64, device=self.kv_device
             )
 
+        profile = os.environ.get("LMCACHE_ASCEND_BLEND_PROFILE") == "1"
+        profile_times = {
+            "sync_wait": 0.0,
+            "rope_issue": 0.0,
+            "gap_issue": 0.0,
+            "scatter_issue": 0.0,
+            "load_issue": 0.0,
+            "yield_wait": 0.0,
+        }
+
+        def record_phase(name, phase_start):
+            if profile:
+                profile_times[name] += (time.perf_counter() - phase_start) * 1000
+
+        profile_start = time.perf_counter()
         for layer_id in range(self.num_layers + 2):
             if layer_id > 1:
+                phase_start = time.perf_counter()
                 lmc_ops.single_layer_kv_transfer(
                     self.buffer_mapping[layer_id - 2].tensor,
                     self.kvcaches[layer_id - 2],
@@ -254,10 +272,13 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
                 del self.buffer_mapping[layer_id - 2]
 
                 logger.debug(f"Finished loading layer {layer_id - 2} into paged memory")
+                record_phase("scatter_issue", phase_start)
 
             if layer_id > 0 and layer_id <= self.num_layers:
                 # NOTE: wait until both compute and load streams are done
+                phase_start = time.perf_counter()
                 torch.cuda.synchronize()
+                record_phase("sync_wait", phase_start)
 
                 # ping-pong the buffers
                 compute_gpu_buffer_obj, load_gpu_buffer_obj = (
@@ -265,6 +286,7 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
                     compute_gpu_buffer_obj,
                 )
 
+                phase_start = time.perf_counter()
                 if self.cache_positions:
                     assert compute_gpu_buffer_obj.tensor is not None
 
@@ -273,19 +295,25 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
                         new_positions_full,
                         compute_gpu_buffer_obj.tensor[0],
                     )
+                record_phase("rope_issue", phase_start)
 
                 # gap zeroing after RoPE
+                phase_start = time.perf_counter()
                 if self.current_gap_positions.numel():
                     compute_gpu_buffer_obj.tensor[:, self.current_gap_positions] = 0.0
+                record_phase("gap_issue", phase_start)
 
                 self.buffer_mapping[layer_id - 1] = compute_gpu_buffer_obj
 
                 logger.debug(f"Finished loading layer {layer_id - 1} into buffer")
 
             if layer_id < self.num_layers:
+                phase_start = time.perf_counter()
                 memory_objs_layer = yield
+                record_phase("yield_wait", phase_start)
 
                 # memobj -> gpu_buffer
+                phase_start = time.perf_counter()
                 with torch.cuda.stream(self.load_stream):
                     for start, end, memory_obj in zip(
                         starts, ends, memory_objs_layer, strict=False
@@ -304,6 +332,7 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
                             old_positions_full[
                                 start - buf_offset : end - buf_offset
                             ] = memory_obj.metadata.cached_positions
+                record_phase("load_issue", phase_start)
 
             elif layer_id == self.num_layers:
                 yield
@@ -316,6 +345,21 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
             "There are still layers in the buffer mapping after "
             "releasing the GPU buffers."
         )
+
+        if profile:
+            total_ms = (time.perf_counter() - profile_start) * 1000
+            logger.info(
+                "CacheBlend layerwise profile: total=%.3fms sync_wait=%.3fms "
+                "rope_issue=%.3fms gap_issue=%.3fms scatter_issue=%.3fms "
+                "load_issue=%.3fms yield_wait=%.3fms",
+                total_ms,
+                profile_times["sync_wait"],
+                profile_times["rope_issue"],
+                profile_times["gap_issue"],
+                profile_times["scatter_issue"],
+                profile_times["load_issue"],
+                profile_times["yield_wait"],
+            )
 
         yield
 
