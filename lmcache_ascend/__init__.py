@@ -327,20 +327,32 @@ def _patch_get_vllm_torch_dev():
 
 
 def _patch_wait_for_save():
+    # Standard
+    import os
+
     # Third Party
     import lmcache.integration.vllm.vllm_v1_adapter
 
     # First Party
     from lmcache_ascend.integration.vllm.vllm_v1_adapter import (
+        profile_get_num_new_matched_tokens,
         wait_for_save as ascend_wait_for_save,
     )
+
+    connector_cls = lmcache.integration.vllm.vllm_v1_adapter.LMCacheConnectorV1Impl
 
     # Fixes a bug where disagg_spec.num_transferred_tokens (initialized to 0)
     # overrides save_spec.skip_leading_tokens via min(), causing redundant
     # full re-saves when there is an existing cache hit.
-    lmcache.integration.vllm.vllm_v1_adapter.LMCacheConnectorV1Impl.wait_for_save = (
-        ascend_wait_for_save
-    )
+    connector_cls.wait_for_save = ascend_wait_for_save
+    if (
+        os.environ.get("LMCACHE_ASCEND_BLEND_PROFILE") == "1"
+        and not hasattr(connector_cls, "_ascend_original_get_num_new_matched_tokens")
+    ):
+        connector_cls._ascend_original_get_num_new_matched_tokens = (
+            connector_cls.get_num_new_matched_tokens
+        )
+        connector_cls.get_num_new_matched_tokens = profile_get_num_new_matched_tokens
 
 
 def _patch_hash_token():

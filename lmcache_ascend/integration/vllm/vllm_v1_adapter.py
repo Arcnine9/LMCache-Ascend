@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+# Standard
+import time
+
 # Third Party
 from lmcache.integration.vllm.vllm_v1_adapter import LMCacheConnectorMetadata
 from lmcache.logging import init_logger
@@ -7,6 +10,20 @@ from vllm.distributed.parallel_state import get_pp_group
 import torch
 
 logger = init_logger(__name__)
+
+
+def profile_get_num_new_matched_tokens(self, request, num_computed_tokens):
+    start = time.perf_counter()
+    try:
+        return self._ascend_original_get_num_new_matched_tokens(
+            request, num_computed_tokens
+        )
+    finally:
+        logger.info(
+            "CacheBlend scheduler profile: lookup_total=%.3fms request_tokens=%d",
+            (time.perf_counter() - start) * 1000,
+            request.num_tokens,
+        )
 
 
 # Patching wait_for_save to remove the PD disagg_spec skip_leading_tokens

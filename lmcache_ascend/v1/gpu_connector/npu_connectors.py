@@ -207,6 +207,7 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
         :param ends: The ending indices of the KV cache in the corresponding
             token sequence.
         """
+        prepare_start = time.perf_counter()
         slot_mapping = self._prepare_transfer_context(kwargs)
 
         if self.fused_rotary_emb is None and self.cache_positions:
@@ -230,9 +231,12 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
         self.current_gap_positions = torch.where(gap_mask)[0]
         load_gpu_buffer_obj: Any = None
         compute_gpu_buffer_obj: Any = None
+        allocate_start = time.perf_counter()
+        prepare_ms = (allocate_start - prepare_start) * 1000
         compute_gpu_buffer_obj, load_gpu_buffer_obj = self._allocate_gpu_buffers(
             num_all_tokens, count=2
         )
+        allocate_ms = (time.perf_counter() - allocate_start) * 1000
 
         if self.cache_positions:
             new_positions_full = torch.arange(
@@ -349,10 +353,13 @@ class VLLMBufferLayerwiseNPUConnector(VLLMBufferLayerwiseGPUConnector):
         if profile:
             total_ms = (time.perf_counter() - profile_start) * 1000
             logger.info(
-                "CacheBlend layerwise profile: total=%.3fms sync_wait=%.3fms "
-                "rope_issue=%.3fms gap_issue=%.3fms scatter_issue=%.3fms "
-                "load_issue=%.3fms yield_wait=%.3fms",
+                "CacheBlend layerwise profile: total=%.3fms prepare=%.3fms "
+                "alloc=%.3fms sync_wait=%.3fms rope_issue=%.3fms "
+                "gap_issue=%.3fms scatter_issue=%.3fms load_issue=%.3fms "
+                "yield_wait=%.3fms",
                 total_ms,
+                prepare_ms,
+                allocate_ms,
                 profile_times["sync_wait"],
                 profile_times["rope_issue"],
                 profile_times["gap_issue"],
